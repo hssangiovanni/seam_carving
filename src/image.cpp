@@ -22,7 +22,7 @@ using namespace std;
 
 // Extracts grayscale luminance already written into the first channel.
 void Image::_convert_to_single_channel() {
-    unsigned char* single_channel_ptr = new unsigned char[width * height];
+    int* single_channel_ptr = new int[width * height];
 
     for (int y = 0; y < height; y++) {
         for (int x = 0; x < width; x++) {
@@ -31,25 +31,20 @@ void Image::_convert_to_single_channel() {
         }
     }
 
-    if (img_ptr_created_with_new)
-        delete[] image_ptr;
-    else
-        stbi_image_free(image_ptr);
+    delete[] image_ptr;
 
     image_ptr = single_channel_ptr;
     n_channels = 1;
-    img_ptr_created_with_new = true;
     energy_map.clear();
 }
 
 
 Image::Image(string filepath, int required_channels)
-    : width(0), height(0), n_channels(0), image_ptr(nullptr),
-      img_ptr_created_with_new(false) {
+    : width(0), height(0), n_channels(0), image_ptr(nullptr) {
 
     int file_channels = 0;
 
-    image_ptr = stbi_load(
+    unsigned char* loaded_image = stbi_load(
         filepath.c_str(),
         &width,
         &height,
@@ -57,7 +52,7 @@ Image::Image(string filepath, int required_channels)
         required_channels
     );
 
-    if (!image_ptr)
+    if (!loaded_image)
         throw runtime_error("Error loading image at " + filepath);
 
     // stb_image reports the source channel count even when
@@ -65,6 +60,16 @@ Image::Image(string filepath, int required_channels)
     n_channels = required_channels != 0
                ? required_channels
                : file_channels;
+
+    size_t size = static_cast<size_t>(width) * height * n_channels;
+    try {
+        image_ptr = new int[size];
+    } catch (...) {
+        stbi_image_free(loaded_image);
+        throw;
+    }
+    copy_n(loaded_image, size, image_ptr);
+    stbi_image_free(loaded_image);
 }
 
 
@@ -80,11 +85,11 @@ int Image::get_channels() const {
     return n_channels;
 }
 
-unsigned char* Image::get_image_ptr() {
+int* Image::get_image_ptr() {
     return image_ptr;
 }
 
-const unsigned char* Image::get_image_ptr() const {
+const int* Image::get_image_ptr() const {
     return image_ptr;
 }
 
@@ -114,15 +119,15 @@ void Image::convert_to_gray_scale() {
         for (int x = 0; x < width; x++) {
             int idx = (y * width + x) * n_channels;
 
-            unsigned char r = image_ptr[idx];
-            unsigned char g = image_ptr[idx + 1];
-            unsigned char b = image_ptr[idx + 2];
+            int r = image_ptr[idx];
+            int g = image_ptr[idx + 1];
+            int b = image_ptr[idx + 2];
 
             int luminance = static_cast<int>(
                 round(0.299 * r + 0.587 * g + 0.114 * b)
             );
 
-            image_ptr[idx] = static_cast<unsigned char>(luminance);
+            image_ptr[idx] = luminance;
         }
     }
 
@@ -135,13 +140,12 @@ void Image::adjust_contrast(double contrast) {
             for (int c = 0; c < n_channels; c++) {
                 int pixel_idx = (width * y + x) * n_channels + c;
                 int new_value = image_ptr[pixel_idx] * contrast;
-                //if (new_value > 255)
-                    //new_value = 255;
 
-                image_ptr[pixel_idx] = static_cast<unsigned char>(new_value);
+                image_ptr[pixel_idx] = new_value;
             }
         }
     }
+    energy_map.clear();
 }
 
 
@@ -190,7 +194,7 @@ void Image::zoom_out(int sx, int sy) {
     int new_height = (height + sy - 1) / sy;
     int new_size = new_width * new_height * n_channels;
 
-    unsigned char* aux = new unsigned char[new_size]();
+    int* aux = new int[new_size]();
 
     for (int out_y = 0; out_y < new_height; out_y++) {
         for (int out_x = 0; out_x < new_width; out_x++) {
@@ -219,20 +223,16 @@ void Image::zoom_out(int sx, int sy) {
                 int out_idx =
                     (out_y * new_width + out_x) * n_channels + c;
 
-                aux[out_idx] = static_cast<unsigned char>(avg);
+                aux[out_idx] = static_cast<int>(avg);
             }
         }
     }
 
-    if (img_ptr_created_with_new)
-        delete[] image_ptr;
-    else
-        stbi_image_free(image_ptr);
+    delete[] image_ptr;
 
     image_ptr = aux;
     width = new_width;
     height = new_height;
-    img_ptr_created_with_new = true;
 
     energy_map.clear();
 }
@@ -248,7 +248,7 @@ void Image::zoom_in(int sx, int sy) {
     int new_height = height * sy;
     int new_size = new_width * new_height * n_channels;
 
-    unsigned char* aux = new unsigned char[new_size]();
+    int* aux = new int[new_size]();
 
     for (int y = 0; y < height; y++) {
         for (int x = 0; x < width; x++) {
@@ -273,15 +273,11 @@ void Image::zoom_in(int sx, int sy) {
         }
     }
 
-    if (img_ptr_created_with_new)
-        delete[] image_ptr;
-    else
-        stbi_image_free(image_ptr);
+    delete[] image_ptr;
 
     image_ptr = aux;
     width = new_width;
     height = new_height;
-    img_ptr_created_with_new = true;
 
     energy_map.clear();
 }
@@ -297,7 +293,7 @@ void Image::convolute(int kernel_size, const double* kernel) {
     int image_size = width * height * n_channels;
 
     // Initialize border pixels to black
-    unsigned char* aux = new unsigned char[image_size]();
+    int* aux = new int[image_size]();
 
     for (int y = offset; y < height - offset; y++) {
         for (int x = offset; x < width - offset; x++) {
@@ -306,27 +302,18 @@ void Image::convolute(int kernel_size, const double* kernel) {
                 double result =
                     _apply_kernel_to_pixel(x, y, c, kernel_size, kernel);
 
-                if (result < 0)
-                    result = 0;
-                else if (result > 255)
-                    result = 255;
-
                 int pixel_idx =
                     (y * width + x) * n_channels + c;
 
                 aux[pixel_idx] =
-                    static_cast<unsigned char>(result);
+                    static_cast<int>(result);
             }
         }
     }
 
-    if (img_ptr_created_with_new)
-        delete[] image_ptr;
-    else
-        stbi_image_free(image_ptr);
+    delete[] image_ptr;
 
     image_ptr = aux;
-    img_ptr_created_with_new = true;
 
     energy_map.clear();
 }
@@ -540,10 +527,10 @@ void Image::apply_seam_carving(int n) {
                     frame[dst + 1] = 0;
                     frame[dst + 2] = 0;
                 } else if (n_channels <= 2) {
-                    frame[dst] = frame[dst + 1] = frame[dst + 2] = image_ptr[src];
+                    frame[dst] = frame[dst + 1] = frame[dst + 2] = static_cast<uint8_t>(clamp(image_ptr[src], 0, 255));
                 } else {
                     for (int c = 0; c < 3; c++)
-                        frame[dst + c] = image_ptr[src + c];
+                        frame[dst + c] = static_cast<uint8_t>(clamp(image_ptr[src + c], 0, 255));
                 }
             }
         }
@@ -598,7 +585,7 @@ void Image::apply_seam_carving(int n) {
 
         // Copy all pixels except the selected seam into a narrower image.
         int new_width = width - 1;
-        unsigned char* aux = new unsigned char[
+        int* aux = new int[
             static_cast<size_t>(new_width) * height * n_channels
         ];
 
@@ -606,25 +593,20 @@ void Image::apply_seam_carving(int n) {
             int seam_x = seam[y];
             size_t old_row = static_cast<size_t>(y) * width * n_channels;
             size_t new_row = static_cast<size_t>(y) * new_width * n_channels;
-            size_t left_bytes = static_cast<size_t>(seam_x) * n_channels;
-            size_t right_bytes = static_cast<size_t>(width - seam_x - 1) * n_channels;
+            size_t left_count = static_cast<size_t>(seam_x) * n_channels;
+            size_t right_count = static_cast<size_t>(width - seam_x - 1) * n_channels;
 
-            if (left_bytes > 0)
-                memcpy(aux + new_row, image_ptr + old_row, left_bytes);
-            if (right_bytes > 0)
-                memcpy(aux + new_row + left_bytes,
-                       image_ptr + old_row + left_bytes + n_channels,
-                       right_bytes);
+            if (left_count > 0)
+                copy_n(image_ptr + old_row, left_count, aux + new_row);
+            if (right_count > 0)
+                copy_n(image_ptr + old_row + left_count + n_channels,
+                       right_count, aux + new_row + left_count);
         }
 
-        if (img_ptr_created_with_new)
-            delete[] image_ptr;
-        else
-            stbi_image_free(image_ptr);
+        delete[] image_ptr;
 
         image_ptr = aux;
         width = new_width;
-        img_ptr_created_with_new = true;
         _update_energy_map(seam);
     }
     // Show the final image without a highlighted seam for one second.
@@ -643,7 +625,7 @@ void Image::rotate_90(bool clockwise) {
     int new_height = width;
     int image_size = new_width * new_height * n_channels;
 
-    unsigned char* aux = new unsigned char[image_size]();
+    int* aux = new int[image_size]();
 
     for (int y = 0; y < height; y++) {
         for (int x = 0; x < width; x++) {
@@ -671,42 +653,36 @@ void Image::rotate_90(bool clockwise) {
         }
     }
 
-    if (img_ptr_created_with_new)
-        delete[] image_ptr;
-    else
-        stbi_image_free(image_ptr);
+    delete[] image_ptr;
 
     image_ptr = aux;
     width = new_width;
     height = new_height;
-    img_ptr_created_with_new = true;
 
     energy_map.clear();
 }
 
-void Image::_fix_pixel_values(){
-    for (int y = 0; y < height; y++) {
-        for (int x = 0; x < width; x++) {
-            for (int c = 0; c < n_channels; c++) {
-                int pixel_idx = (width * y + x) * n_channels + c;
-                int pixel_value = image_ptr[pixel_idx];
-                if (pixel_value > 255)
-                    image_ptr[pixel_idx] = 255;
-                else if (pixel_value < 0)
-                    image_ptr[pixel_idx] = 0;
-            }
-        }
+vector<unsigned char> Image::_fix_pixel_values() const {
+    size_t size = static_cast<size_t>(width) * height * n_channels;
+    vector<unsigned char> output(size);
+
+    for (size_t i = 0; i < size; i++) {
+        output[i] = static_cast<unsigned char>(
+            clamp(image_ptr[i], 0, 255)
+        );
     }
+
+    return output;
 }
 
 void Image::save(string filepath) {
-    _fix_pixel_values();
+    vector<unsigned char> output = _fix_pixel_values();
     int success = stbi_write_jpg(
         filepath.c_str(),
         width,
         height,
         n_channels,
-        image_ptr,
+        output.data(),
         90
     );
 
@@ -720,8 +696,5 @@ void Image::save(string filepath) {
 
 
 Image::~Image() {
-    if (img_ptr_created_with_new)
-        delete[] image_ptr;
-    else
-        stbi_image_free(image_ptr);
+    delete[] image_ptr;
 }

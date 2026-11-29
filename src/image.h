@@ -10,8 +10,7 @@ private:
     int height;
     int n_channels;
 
-    unsigned char* image_ptr;
-    bool img_ptr_created_with_new;
+    int* image_ptr;
 
     // One energy value per pixel
     std::vector<double> energy_map;
@@ -25,8 +24,7 @@ private:
 
     void _remove_vertical_seam(const std::vector<int>& seam);
 
-    void _fix_pixel_values();
-
+    std::vector<unsigned char> _fix_pixel_values() const;
 
     struct GifRecording;
 
@@ -49,14 +47,14 @@ public:
     int get_height() const;
     int get_channels() const;
 
-    unsigned char* get_image_ptr();
-    const unsigned char* get_image_ptr() const;
+    int* get_image_ptr();
+    const int* get_image_ptr() const;
 
     void displayInfo() const;
 
     void convert_to_gray_scale();
 
-    void adjust_contrast(double contrast); 
+    void adjust_contrast(double contrast);
 
     void convolute(int kernel_size, const double* kernel);
 
@@ -79,7 +77,6 @@ public:
     void zoom_out(int sx, int sy);
 
     void rotate_90(bool clockwise = true);
-
 
     void save(std::string filepath);
 
