@@ -25,6 +25,9 @@ private:
 
     void _remove_vertical_seam(const std::vector<int>& seam);
 
+    void _fix_pixel_values();
+
+
     struct GifRecording;
 
     void _write_gif_frame(
@@ -76,6 +79,7 @@ public:
     void zoom_out(int sx, int sy);
 
     void rotate_90(bool clockwise = true);
+
 
     void save(std::string filepath);
 

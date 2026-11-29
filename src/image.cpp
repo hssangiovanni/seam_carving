@@ -135,8 +135,8 @@ void Image::adjust_contrast(double contrast) {
             for (int c = 0; c < n_channels; c++) {
                 int pixel_idx = (width * y + x) * n_channels + c;
                 int new_value = image_ptr[pixel_idx] * contrast;
-                if (new_value > 255)
-                    new_value = 255;
+                //if (new_value > 255)
+                    //new_value = 255;
 
                 image_ptr[pixel_idx] = static_cast<unsigned char>(new_value);
             }
@@ -684,8 +684,23 @@ void Image::rotate_90(bool clockwise) {
     energy_map.clear();
 }
 
+void Image::_fix_pixel_values(){
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            for (int c = 0; c < n_channels; c++) {
+                int pixel_idx = (width * y + x) * n_channels + c;
+                int pixel_value = image_ptr[pixel_idx];
+                if (pixel_value > 255)
+                    image_ptr[pixel_idx] = 255;
+                else if (pixel_value < 0)
+                    image_ptr[pixel_idx] = 0;
+            }
+        }
+    }
+}
 
 void Image::save(string filepath) {
+    _fix_pixel_values();
     int success = stbi_write_jpg(
         filepath.c_str(),
         width,

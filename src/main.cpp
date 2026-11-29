@@ -21,13 +21,17 @@ int main(int argc, char* argv[]) {
 
     Image img(argv[2], 3);
 
+    img.adjust_contrast(2); // Example contrast adjustment
     // Calculate and save the original energy map
     img.calculate_energy();
     img.save_energy_map("img/energy.png");
 
+
     // Apply seam carving and generate the GIF
     img.apply_seam_carving(columns_to_remove);
 
+    img.adjust_contrast(0.5); // Example contrast adjustment
+    
     // Save the resulting image
     img.save(argv[3]);
 
