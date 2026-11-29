@@ -317,9 +317,8 @@ void Image::convolute(int kernel_size, const double* kernel) {
 }
 
 
-// Calculate and store the Sobel energy map.
-// Does NOT modify image_ptr.
-void Image::calculate_energy() {
+// Calculate Sobel energy for a single pixel without modifying the image.
+double Image::_calculate_pixel_energy(int x, int y) const {
     static const double sobel_x[9] = {
         -1, 0, 1,
         -2, 0, 2,
@@ -332,34 +331,72 @@ void Image::calculate_energy() {
          1,  2,  1
     };
 
-    // One energy value per pixel
-    energy_map.assign(width * height, 0.0);
-
-    // Ignore alpha for grayscale+alpha and RGBA images
+    // Ignore alpha for grayscale+alpha and RGBA images.
     int color_channels =
         (n_channels == 2 || n_channels == 4)
         ? n_channels - 1
         : n_channels;
 
+    double pixel_energy = 0.0;
+
+    for (int c = 0; c < color_channels; c++) {
+        double gx = _apply_kernel_to_pixel(x, y, c, 3, sobel_x);
+        double gy = _apply_kernel_to_pixel(x, y, c, 3, sobel_y);
+        pixel_energy += abs(gx) + abs(gy);
+    }
+
+    return pixel_energy;
+}
+
+
+// Calculate and store the full Sobel energy map.
+void Image::calculate_energy() {
+    energy_map.resize(static_cast<size_t>(width) * height);
+
     for (int y = 0; y < height; y++) {
         for (int x = 0; x < width; x++) {
+            energy_map[static_cast<size_t>(y) * width + x] =
+                _calculate_pixel_energy(x, y);
+        }
+    }
+}
 
-            double pixel_energy = 0.0;
 
-            for (int c = 0; c < color_channels; c++) {
+// Call after updating image_ptr and width, while energy_map still
+// contains the energies of the old image. seam uses old coordinates.
+void Image::_update_energy_map(const vector<int>& seam) {
+    const int old_width = width + 1;
 
-                double gx = _apply_kernel_to_pixel(
-                    x, y, c, 3, sobel_x
-                );
+    // Compact the existing energy map in place, skipping the seam.
+    // Rows are processed top to bottom; memmove allows overlapping ranges.
+    for (int y = 0; y < height; y++) {
+        size_t old_row = static_cast<size_t>(y) * old_width;
+        size_t new_row = static_cast<size_t>(y) * width;
+        int seam_x = seam[y];
 
-                double gy = _apply_kernel_to_pixel(
-                    x, y, c, 3, sobel_y
-                );
+        memmove(energy_map.data() + new_row,
+                energy_map.data() + old_row,
+                static_cast<size_t>(seam_x) * sizeof(double));
 
-                pixel_energy += abs(gx) + abs(gy);
-            }
+        memmove(energy_map.data() + new_row + seam_x,
+                energy_map.data() + old_row + seam_x + 1,
+                static_cast<size_t>(width - seam_x) * sizeof(double));
+    }
 
-            energy_map[y * width + x] = pixel_energy;
+    energy_map.resize(static_cast<size_t>(width) * height);
+
+    // The 3x3 Sobel kernel also reads the rows above and below.
+    // Recompute a conservative band covering all three seam positions.
+    for (int y = 0; y < height; y++) {
+        int above = seam[max(0, y - 1)];
+        int below = seam[min(height - 1, y + 1)];
+
+        int first_x = max(0, min({above, seam[y], below}) - 1);
+        int last_x = min(width - 1, max({above, seam[y], below}));
+
+        for (int x = first_x; x <= last_x; x++) {
+            energy_map[static_cast<size_t>(y) * width + x] =
+                _calculate_pixel_energy(x, y);
         }
     }
 }
@@ -455,7 +492,7 @@ double Image::_shortest_path(
 
 
 // Remove n vertical seams of minimum Sobel energy.
-// The energy map and dynamic-programming costs are recomputed after each seam.
+// Update Sobel energies incrementally; recompute DP costs for each seam.
 void Image::apply_seam_carving(int n) {
     if (n < 0 || n >= width) {
         cerr << "ERROR (apply_seam_carving): n must be between 0 and "
@@ -501,8 +538,10 @@ void Image::apply_seam_carving(int n) {
             cerr << "ERROR: Could not write GIF frame\n";
     };
 
+    // Calculate the full energy map only once per carving operation.
+    calculate_energy();
+
     for (int removed = 0; removed < n; removed++) {
-        calculate_energy();
 
         // M[y][x] is the minimum seam cost from (x, y) to the bottom.
         vector<vector<double>> M(height, vector<double>(width, -1.0));
@@ -571,7 +610,7 @@ void Image::apply_seam_carving(int n) {
         image_ptr = aux;
         width = new_width;
         img_ptr_created_with_new = true;
-        energy_map.clear();
+        _update_energy_map(seam);
     }
     // Show the final image without a highlighted seam for one second.
     if (recording) {

@@ -58,6 +58,10 @@ public:
     // Energy map operations
     void calculate_energy();
 
+    double _calculate_pixel_energy(int x, int y) const;
+
+    void _update_energy_map(const std::vector<int>& seam);
+    
     const std::vector<double>& get_energy_map() const;
 
     double get_pixel_energy(int x, int y);
