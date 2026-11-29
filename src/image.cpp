@@ -129,6 +129,21 @@ void Image::convert_to_gray_scale() {
     _convert_to_single_channel();
 }
 
+void Image::adjust_contrast(double contrast) {
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            for (int c = 0; c < n_channels; c++) {
+                int pixel_idx = (width * y + x) * n_channels + c;
+                int new_value = image_ptr[pixel_idx] * contrast;
+                if (new_value > 255)
+                    new_value = 255;
+
+                image_ptr[pixel_idx] = static_cast<unsigned char>(new_value);
+            }
+        }
+    }
+}
+
 
 // Applies a convolution kernel to an individual pixel.
 double Image::_apply_kernel_to_pixel(

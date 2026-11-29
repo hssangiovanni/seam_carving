@@ -53,6 +53,8 @@ public:
 
     void convert_to_gray_scale();
 
+    void Image::adjust_contrast(double contrast); 
+
     void convolute(int kernel_size, const double* kernel);
 
     // Energy map operations
@@ -61,7 +63,7 @@ public:
     double _calculate_pixel_energy(int x, int y) const;
 
     void _update_energy_map(const std::vector<int>& seam);
-    
+
     const std::vector<double>& get_energy_map() const;
 
     double get_pixel_energy(int x, int y);
