@@ -25,6 +25,16 @@ private:
 
     void _remove_vertical_seam(const std::vector<int>& seam);
 
+    struct GifRecording;
+
+    void _write_gif_frame(
+        GifRecording& gif,
+        int canvas_width,
+        int canvas_height,
+        const std::vector<int>& seam,
+        int frame_delay
+    ) const;
+
 public:
     Image(std::string filepath, int required_channels = 3);
 

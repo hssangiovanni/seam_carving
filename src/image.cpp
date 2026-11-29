@@ -6,6 +6,9 @@
 #include "stb_image_write.h"
 
 #include "image.h"
+#include "gif.h"
+#include <cstdint>
+#include <vector>
 
 #include <iostream>
 #include <cstring>
@@ -417,7 +420,11 @@ double Image::get_pixel_energy(int x, int y) {
 }
 
 
-double Image::_shortest_path(int x, int y, vector<vector<double>>& M) const {
+double Image::_shortest_path(
+    int x,
+    int y,
+    vector<vector<double>>& M
+) const {
 
     // Invalid horizontal position
     if (x < 0 || x >= width)
@@ -446,48 +453,85 @@ double Image::_shortest_path(int x, int y, vector<vector<double>>& M) const {
     return M[y][x];
 }
 
+
+// Remove n vertical seams of minimum Sobel energy.
+// The energy map and dynamic-programming costs are recomputed after each seam.
 void Image::apply_seam_carving(int n) {
     if (n < 0 || n >= width) {
-        cerr << "ERROR (apply_seam_carving): invalid n\n";
+        cerr << "ERROR (apply_seam_carving): n must be between 0 and "
+             << width - 1 << "\n";
         return;
     }
 
-    cout << "Removing " << n << " pixels...\n";
+    const int canvas_width = width;
+    const int canvas_height = height;
+    const int delay = 5; // Hundredths of a second.
+    GifWriter gif{};
+    bool recording = GifBegin(&gif, "seam_carving.gif",
+                              canvas_width, canvas_height, delay);
+    if (!recording)
+        cerr << "ERROR: Could not open seam_carving.gif\n";
+
+    // Keep the GIF canvas fixed while the actual image shrinks.
+    auto write_frame = [&](const vector<int>& seam, int frame_delay) {
+        if (!recording) return;
+        vector<uint8_t> frame(
+            static_cast<size_t>(canvas_width) * canvas_height * 4, 255);
+
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                size_t src = (static_cast<size_t>(y) * width + x) * n_channels;
+                size_t dst = (static_cast<size_t>(y) * canvas_width + x) * 4;
+
+                if (!seam.empty() && x == seam[y]) {
+                    frame[dst] = 255;
+                    frame[dst + 1] = 0;
+                    frame[dst + 2] = 0;
+                } else if (n_channels <= 2) {
+                    frame[dst] = frame[dst + 1] = frame[dst + 2] = image_ptr[src];
+                } else {
+                    for (int c = 0; c < 3; c++)
+                        frame[dst + c] = image_ptr[src + c];
+                }
+            }
+        }
+
+        if (!GifWriteFrame(&gif, frame.data(), canvas_width,
+                           canvas_height, frame_delay))
+            cerr << "ERROR: Could not write GIF frame\n";
+    };
+
     for (int removed = 0; removed < n; removed++) {
-        // Recalculate energy after every seam removal
         calculate_energy();
 
-        vector<vector<double>> M(
-            height, vector<double>(width, -1.0)
-        );
+        // M[y][x] is the minimum seam cost from (x, y) to the bottom.
+        vector<vector<double>> M(height, vector<double>(width, -1.0));
 
-        // Find minimum-energy seam starting at the top
+        // Find the best starting column on the top row.
         int start_x = 0;
         double best_cost = numeric_limits<double>::infinity();
 
         for (int x = 0; x < width; x++) {
             double cost = _shortest_path(x, 0, M);
-
             if (cost < best_cost) {
                 best_cost = cost;
                 start_x = x;
             }
         }
 
-        // Reconstruct the seam
+        // Reconstruct the minimum-energy seam from top to bottom.
         vector<int> seam(height);
         seam[0] = start_x;
 
         for (int y = 1; y < height; y++) {
             int previous_x = seam[y - 1];
             int best_x = previous_x;
-            double best = numeric_limits<double>::infinity();
+            double best_remaining_cost = numeric_limits<double>::infinity();
 
             for (int dx = -1; dx <= 1; dx++) {
                 int x = previous_x + dx;
-
-                if (x >= 0 && x < width && M[y][x] < best) {
-                    best = M[y][x];
+                if (x >= 0 && x < width && M[y][x] < best_remaining_cost) {
+                    best_remaining_cost = M[y][x];
                     best_x = x;
                 }
             }
@@ -495,33 +539,30 @@ void Image::apply_seam_carving(int n) {
             seam[y] = best_x;
         }
 
-        // Create image with one fewer column
-        int new_width = width - 1;
+        // Record the selected seam before removing it.
+        write_frame(seam, delay);
 
+        // Copy all pixels except the selected seam into a narrower image.
+        int new_width = width - 1;
         unsigned char* aux = new unsigned char[
             static_cast<size_t>(new_width) * height * n_channels
         ];
 
-        // Copy all pixels except those belonging to the seam
         for (int y = 0; y < height; y++) {
-            int new_x = 0;
+            int seam_x = seam[y];
+            size_t old_row = static_cast<size_t>(y) * width * n_channels;
+            size_t new_row = static_cast<size_t>(y) * new_width * n_channels;
+            size_t left_bytes = static_cast<size_t>(seam_x) * n_channels;
+            size_t right_bytes = static_cast<size_t>(width - seam_x - 1) * n_channels;
 
-            for (int x = 0; x < width; x++) {
-                if (x == seam[y])
-                    continue;
-
-                for (int c = 0; c < n_channels; c++) {
-                    int old_idx = (y * width + x) * n_channels + c;
-                    int new_idx = (y * new_width + new_x) * n_channels + c;
-
-                    aux[new_idx] = image_ptr[old_idx];
-                }
-
-                new_x++;
-            }
+            if (left_bytes > 0)
+                memcpy(aux + new_row, image_ptr + old_row, left_bytes);
+            if (right_bytes > 0)
+                memcpy(aux + new_row + left_bytes,
+                       image_ptr + old_row + left_bytes + n_channels,
+                       right_bytes);
         }
 
-        // Replace old image
         if (img_ptr_created_with_new)
             delete[] image_ptr;
         else
@@ -530,10 +571,18 @@ void Image::apply_seam_carving(int n) {
         image_ptr = aux;
         width = new_width;
         img_ptr_created_with_new = true;
-
         energy_map.clear();
     }
+    // Show the final image without a highlighted seam for one second.
+    if (recording) {
+        write_frame({}, 100);
+        if (GifEnd(&gif))
+            cout << "Saved seam carving GIF at seam_carving.gif\n";
+        else
+            cerr << "ERROR: Could not finalize GIF\n";
+    }
 }
+
 
 void Image::rotate_90(bool clockwise) {
     int new_width = height;
