@@ -53,7 +53,7 @@ public:
 
     void convert_to_gray_scale();
 
-    void Image::adjust_contrast(double contrast); 
+    void adjust_contrast(double contrast); 
 
     void convolute(int kernel_size, const double* kernel);
 
