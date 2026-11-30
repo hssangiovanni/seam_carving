@@ -20,19 +20,32 @@ int main(int argc, char* argv[]) {
     }
 
     Image img(argv[2], 3);
+    Image aux(argv[2], 3);
 
-    img.apply_power_to_all_pixels(2);
-    // Calculate and save the original energy map
-    img.calculate_energy();
+    double gaussian[9] = {
+        1.0/16, 2.0/16, 1.0/16,
+        2.0/16, 4.0/16, 2.0/16,
+        1.0/16, 2.0/16, 1.0/16
+    };
+
+    // Preprocess the auxiliary image.
+    aux.convolute(3, gaussian);
+    aux.convolute(3, gaussian);
+    aux.convolute(3, gaussian);
+    aux.convolute(3, gaussian);
+    aux.convolute(3, gaussian);
+    aux.convolute(3, gaussian);
+
+    aux.save("img/blurred.jpg");
+
+    // Calculate energies from the auxiliary image.
+    img.calculate_energy(aux.get_image_ptr());
     img.save_energy_map("img/energy.png");
 
-
-    // Apply seam carving and generate the GIF
+    // Apply seam carving to the original image.
     img.apply_seam_carving(columns_to_remove);
 
-    img.apply_power_to_all_pixels(0.5);
-    
-    // Save the resulting image
+    // Save the resulting image and energy map.
     img.save(argv[3]);
 
     return 0;

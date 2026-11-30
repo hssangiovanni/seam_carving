@@ -145,23 +145,7 @@ void Image::adjust_contrast(double contrast) {
             }
         }
     }
-    energy_map.clear(); //invalidate old energy map since pixel values have changed
-}
-
-void Image::apply_power_to_all_pixels(double power) {
-    for (int y = 0; y < height; y++) {
-        for (int x = 0; x < width; x++) {
-            for (int c = 0; c < n_channels; c++) {
-                int pixel_idx = (width * y + x) * n_channels + c;
-
-                image_ptr[pixel_idx] = static_cast<int>(
-                    round(pow(image_ptr[pixel_idx], power))
-                );
-            }
-        }
-    }
-
-    energy_map.clear(); //invalidate old energy map since pixel values have changed
+    energy_map.clear();
 }
 
 
@@ -171,28 +155,30 @@ double Image::_apply_kernel_to_pixel(
     int y,
     int channel,
     int kernel_size,
-    const double* kernel
+    const double* kernel,
+    const int* pixels
 ) const {
+    if (pixels == nullptr)
+        pixels = image_ptr;
+
     int offset = kernel_size / 2;
     double result = 0.0;
 
     for (int ky = 0; ky < kernel_size; ky++) {
         for (int kx = 0; kx < kernel_size; kx++) {
 
-            // Replicate nearest border pixel
             int image_y = clamp(y + ky - offset, 0, height - 1);
             int image_x = clamp(x + kx - offset, 0, width - 1);
 
             int image_idx =
                 (image_y * width + image_x) * n_channels + channel;
 
-            // Rotate kernel 180 degrees for true convolution
             int kernel_y = kernel_size - 1 - ky;
             int kernel_x = kernel_size - 1 - kx;
 
             int kernel_idx = kernel_y * kernel_size + kernel_x;
 
-            result += image_ptr[image_idx] * kernel[kernel_idx];
+            result += pixels[image_idx] * kernel[kernel_idx];
         }
     }
 
@@ -336,7 +322,9 @@ void Image::convolute(int kernel_size, const double* kernel) {
 
 
 // Calculate Sobel energy for a single pixel without modifying the image.
-double Image::_calculate_pixel_energy(int x, int y) const {
+double Image::_calculate_pixel_energy(
+    int x, int y, const int* pixels
+) const {
     static const double sobel_x[9] = {
         -1, 0, 1,
         -2, 0, 2,
@@ -349,7 +337,6 @@ double Image::_calculate_pixel_energy(int x, int y) const {
          1,  2,  1
     };
 
-    // Ignore alpha for grayscale+alpha and RGBA images.
     int color_channels =
         (n_channels == 2 || n_channels == 4)
         ? n_channels - 1
@@ -358,8 +345,14 @@ double Image::_calculate_pixel_energy(int x, int y) const {
     double pixel_energy = 0.0;
 
     for (int c = 0; c < color_channels; c++) {
-        double gx = _apply_kernel_to_pixel(x, y, c, 3, sobel_x);
-        double gy = _apply_kernel_to_pixel(x, y, c, 3, sobel_y);
+        double gx = _apply_kernel_to_pixel(
+            x, y, c, 3, sobel_x, pixels
+        );
+
+        double gy = _apply_kernel_to_pixel(
+            x, y, c, 3, sobel_y, pixels
+        );
+
         pixel_energy += abs(gx) + abs(gy);
     }
 
@@ -368,13 +361,25 @@ double Image::_calculate_pixel_energy(int x, int y) const {
 
 
 // Calculate and store the full Sobel energy map.
-void Image::calculate_energy() {
+void Image::calculate_energy(const int* pixels) {
+    if (pixels != nullptr && pixels != image_ptr) {
+        size_t count =
+            static_cast<size_t>(width) * height * n_channels;
+
+        energy_pixels.assign(pixels, pixels + count);
+        pixels = energy_pixels.data();
+
+    } else {
+        energy_pixels.clear();
+        pixels = image_ptr;
+    }
+
     energy_map.resize(static_cast<size_t>(width) * height);
 
     for (int y = 0; y < height; y++) {
         for (int x = 0; x < width; x++) {
-            energy_map[static_cast<size_t>(y) * width + x] =
-                _calculate_pixel_energy(x, y);
+            energy_map[y * width + x] =
+                _calculate_pixel_energy(x, y, pixels);
         }
     }
 }

@@ -14,10 +14,12 @@ private:
 
     // One energy value per pixel
     std::vector<double> energy_map;
+    // Optional owned pixel matrix used to calculate energy.
+    std::vector<int> energy_pixels;
 
     void _convert_to_single_channel();
 
-    double _apply_kernel_to_pixel( int x, int y, int channel, int kernel_size, const double* kernel) const;
+    double _apply_kernel_to_pixel( int x, int y, int channel, int kernel_size, const double* kernel, const int* pixels = nullptr) const;
 
     // Seam carving auxiliary methods
     double _shortest_path(int x, int y, std::vector<std::vector<double>>& M) const;
@@ -61,9 +63,9 @@ public:
     void convolute(int kernel_size, const double* kernel);
 
     // Energy map operations
-    void calculate_energy();
+    void calculate_energy(const int* pixels = nullptr);
 
-    double _calculate_pixel_energy(int x, int y) const;
+    double _calculate_pixel_energy(int x, int y, const int* pixels = nullptr) const;
 
     void _update_energy_map(const std::vector<int>& seam);
 
