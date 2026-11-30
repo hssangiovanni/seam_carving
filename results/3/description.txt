@@ -1,0 +1,3 @@
+Contrast adjustment. Multiply by 2 -> apply seam carving -> multiply by 0.5 -> save image
+Original file: img/dolphin_1.png
+N carves: 200

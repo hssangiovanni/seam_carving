@@ -1,0 +1,19 @@
+======= . ========
+
+======= 1 ========
+Basic seam carving, no added techniques
+Original file: img/dolphin_seam_carving_original.jpg
+N carves: 200
+======= 2 ========
+Basic seam carving, no added techniques
+Original file: img/dolphin_1.png
+N carves: 200
+======= 3 ========
+Contrast adjustment. Multiply by 2 -> apply seam carving -> multiply by 0.5 -> save image
+Original file: img/dolphin_1.png
+N carves: 200
+======= 4 ========
+Multiply each pixel by itself -> apply seam carving -> restore the image by getting the square root -> save image
+Original file: img/dolphin_1.png
+N carves: 200
+
