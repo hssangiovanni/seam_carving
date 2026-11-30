@@ -145,7 +145,23 @@ void Image::adjust_contrast(double contrast) {
             }
         }
     }
-    energy_map.clear();
+    energy_map.clear(); //invalidate old energy map since pixel values have changed
+}
+
+void Image::apply_power_to_all_pixels(double power) {
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            for (int c = 0; c < n_channels; c++) {
+                int pixel_idx = (width * y + x) * n_channels + c;
+
+                image_ptr[pixel_idx] = static_cast<int>(
+                    round(pow(image_ptr[pixel_idx], power))
+                );
+            }
+        }
+    }
+
+    energy_map.clear(); //invalidate old energy map since pixel values have changed
 }
 
 

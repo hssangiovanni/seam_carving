@@ -56,6 +56,8 @@ public:
 
     void adjust_contrast(double contrast);
 
+    void apply_power_to_all_pixels(double power);
+
     void convolute(int kernel_size, const double* kernel);
 
     // Energy map operations
