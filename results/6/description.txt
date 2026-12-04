@@ -1,0 +1,3 @@
+Apply power to energy map
+Original file: img/dolphin_1.png
+N carves: 200

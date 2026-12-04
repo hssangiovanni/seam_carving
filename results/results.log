@@ -17,3 +17,18 @@ Multiply each pixel by itself -> apply seam carving -> restore the image by gett
 Original file: img/dolphin_1.png
 N carves: 200
 
+======= 5 ========
+Apply gaussian blur (uses aux image)
+Original file: img/dolphin_1.png
+N carves: 200
+
+======= 6 ========
+Apply power to energy map
+Original file: img/dolphin_1.png
+N carves: 200
+
+======= 7 ========
+Apply power to image and then apply power twice to energy map
+Original file: img/dolphin_1.png
+N carves: 200
+

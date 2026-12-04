@@ -36,6 +36,8 @@ void Image::_convert_to_single_channel() {
     image_ptr = single_channel_ptr;
     n_channels = 1;
     energy_map.clear();
+    energy_power = 1.0;
+    energy_pixels.clear();
 }
 
 
@@ -146,6 +148,26 @@ void Image::adjust_contrast(double contrast) {
         }
     }
     energy_map.clear();
+    energy_power = 1.0;
+    energy_pixels.clear(); //invalidate old energy source since pixel values have changed
+}
+
+void Image::apply_power_to_all_pixels(double power) {
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            for (int c = 0; c < n_channels; c++) {
+                int pixel_idx = (width * y + x) * n_channels + c;
+
+                image_ptr[pixel_idx] = static_cast<int>(
+                    round(pow(image_ptr[pixel_idx], power))
+                );
+            }
+        }
+    }
+
+    energy_map.clear();
+    energy_power = 1.0;
+    energy_pixels.clear(); //invalidate old energy source since pixel values have changed
 }
 
 
@@ -168,10 +190,10 @@ double Image::_apply_kernel_to_pixel(
         for (int kx = 0; kx < kernel_size; kx++) {
 
             int image_y = clamp(y + ky - offset, 0, height - 1);
+
             int image_x = clamp(x + kx - offset, 0, width - 1);
 
-            int image_idx =
-                (image_y * width + image_x) * n_channels + channel;
+            int image_idx = (image_y * width + image_x) * n_channels + channel;
 
             int kernel_y = kernel_size - 1 - ky;
             int kernel_x = kernel_size - 1 - kx;
@@ -237,6 +259,8 @@ void Image::zoom_out(int sx, int sy) {
     height = new_height;
 
     energy_map.clear();
+    energy_power = 1.0;
+    energy_pixels.clear();
 }
 
 
@@ -282,6 +306,8 @@ void Image::zoom_in(int sx, int sy) {
     height = new_height;
 
     energy_map.clear();
+    energy_power = 1.0;
+    energy_pixels.clear();
 }
 
 
@@ -318,6 +344,8 @@ void Image::convolute(int kernel_size, const double* kernel) {
     image_ptr = aux;
 
     energy_map.clear();
+    energy_power = 1.0;
+    energy_pixels.clear();
 }
 
 
@@ -356,28 +384,30 @@ double Image::_calculate_pixel_energy(
         pixel_energy += abs(gx) + abs(gy);
     }
 
-    return pixel_energy;
+    return pow(pixel_energy, energy_power);
 }
 
 
 // Calculate and store the full Sobel energy map.
 void Image::calculate_energy(const int* pixels) {
+    energy_power = 1.0;
+    // Own a copy of the external matrix; the caller may destroy it.
     if (pixels != nullptr && pixels != image_ptr) {
-        size_t count =
-            static_cast<size_t>(width) * height * n_channels;
-
+        size_t count = static_cast<size_t>(width) * height * n_channels;
         energy_pixels.assign(pixels, pixels + count);
         pixels = energy_pixels.data();
-
     } else {
         energy_pixels.clear();
         pixels = image_ptr;
     }
 
-    energy_map.resize(static_cast<size_t>(width) * height);
+    energy_map.resize(
+        static_cast<size_t>(width) * height
+    );
 
     for (int y = 0; y < height; y++) {
         for (int x = 0; x < width; x++) {
+
             energy_map[y * width + x] =
                 _calculate_pixel_energy(x, y, pixels);
         }
@@ -385,10 +415,55 @@ void Image::calculate_energy(const int* pixels) {
 }
 
 
+// Apply a pointwise power transformation and preserve it for future updates.
+void Image::apply_power_to_energy_map(double power) {
+    if (energy_map.empty()) {
+        throw logic_error("Calculate the energy map first");
+    }
+    double new_power = energy_power * power;
+    if (!isfinite(power) || power <= 0.0 ||
+        !isfinite(new_power) || new_power <= 0.0) {
+        throw invalid_argument("Energy power must be finite and positive");
+    }
+
+    // Build the transformed map before committing, in case of overflow.
+    vector<double> transformed;
+    transformed.reserve(energy_map.size());
+    for (double energy : energy_map) {
+        double value = pow(energy, power);
+        if (!isfinite(value))
+            throw overflow_error("Energy power transformation overflow");
+        transformed.push_back(value);
+    }
+    energy_map.swap(transformed);
+    energy_power = new_power;
+}
+
+
 // Call after updating image_ptr and width, while energy_map still
 // contains the energies of the old image. seam uses old coordinates.
 void Image::_update_energy_map(const vector<int>& seam) {
     const int old_width = width + 1;
+
+    // Remove the same seam from the owned auxiliary pixel matrix.
+    if (!energy_pixels.empty()) {
+        for (int y = 0; y < height; y++) {
+            size_t old_row = static_cast<size_t>(y) * old_width * n_channels;
+            size_t new_row = static_cast<size_t>(y) * width * n_channels;
+            size_t left_count = static_cast<size_t>(seam[y]) * n_channels;
+            size_t right_count = static_cast<size_t>(width - seam[y]) * n_channels;
+
+            memmove(energy_pixels.data() + new_row,
+                    energy_pixels.data() + old_row,
+                    left_count * sizeof(int));
+            memmove(energy_pixels.data() + new_row + left_count,
+                    energy_pixels.data() + old_row + left_count + n_channels,
+                    right_count * sizeof(int));
+        }
+        energy_pixels.resize(static_cast<size_t>(width) * height * n_channels);
+    }
+
+    const int* pixels = energy_pixels.empty() ? image_ptr : energy_pixels.data();
 
     // Compact the existing energy map in place, skipping the seam.
     // Rows are processed top to bottom; memmove allows overlapping ranges.
@@ -419,7 +494,7 @@ void Image::_update_energy_map(const vector<int>& seam) {
 
         for (int x = first_x; x <= last_x; x++) {
             energy_map[static_cast<size_t>(y) * width + x] =
-                _calculate_pixel_energy(x, y);
+                _calculate_pixel_energy(x, y, pixels);
         }
     }
 }
@@ -562,7 +637,8 @@ void Image::apply_seam_carving(int n) {
     };
 
     // Calculate the full energy map only once per carving operation.
-    calculate_energy();
+    if (energy_map.empty())
+        calculate_energy();
 
     for (int removed = 0; removed < n; removed++) {
 
@@ -681,6 +757,8 @@ void Image::rotate_90(bool clockwise) {
     height = new_height;
 
     energy_map.clear();
+    energy_power = 1.0;
+    energy_pixels.clear();
 }
 
 vector<unsigned char> Image::_fix_pixel_values() const {

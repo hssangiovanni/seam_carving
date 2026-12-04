@@ -16,6 +16,7 @@ private:
     std::vector<double> energy_map;
     // Optional owned pixel matrix used to calculate energy.
     std::vector<int> energy_pixels;
+    double energy_power = 1.0;
 
     void _convert_to_single_channel();
 
@@ -24,19 +25,7 @@ private:
     // Seam carving auxiliary methods
     double _shortest_path(int x, int y, std::vector<std::vector<double>>& M) const;
 
-    void _remove_vertical_seam(const std::vector<int>& seam);
-
     std::vector<unsigned char> _fix_pixel_values() const;
-
-    struct GifRecording;
-
-    void _write_gif_frame(
-        GifRecording& gif,
-        int canvas_width,
-        int canvas_height,
-        const std::vector<int>& seam,
-        int frame_delay
-    ) const;
 
 public:
     Image(std::string filepath, int required_channels = 3);
@@ -64,6 +53,8 @@ public:
 
     // Energy map operations
     void calculate_energy(const int* pixels = nullptr);
+
+    void apply_power_to_energy_map(double power);
 
     double _calculate_pixel_energy(int x, int y, const int* pixels = nullptr) const;
 
