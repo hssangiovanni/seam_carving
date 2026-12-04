@@ -1,0 +1,5 @@
+Applied with negative mask img/masks/mask_tower.jpg 10 times
+Original file: img/tower_seam_carving_original.png
+N carves: 50
+
+./main 50 img/tower_seam_carving_original.png output.jpg 1.0 img/masks/mask_tower.jpg -10.0
