@@ -16,6 +16,8 @@ private:
     std::vector<double> energy_map;
     // Optional owned pixel matrix used to calculate energy.
     std::vector<int> energy_pixels;
+    // Optional signed per-pixel bias added to the energy map (energy mask).
+    std::vector<double> energy_bias;
     double energy_power = 1.0;
 
     void _convert_to_single_channel();
@@ -55,6 +57,8 @@ public:
     void calculate_energy(const int* pixels = nullptr);
 
     void apply_power_to_energy_map(double power);
+
+    void set_energy_mask(const std::string& filepath, double multiplier = 1.0);
 
     double _calculate_pixel_energy(int x, int y, const int* pixels = nullptr) const;
 

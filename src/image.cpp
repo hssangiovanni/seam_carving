@@ -261,6 +261,7 @@ void Image::zoom_out(int sx, int sy) {
     energy_map.clear();
     energy_power = 1.0;
     energy_pixels.clear();
+    energy_bias.clear();
 }
 
 
@@ -308,6 +309,7 @@ void Image::zoom_in(int sx, int sy) {
     energy_map.clear();
     energy_power = 1.0;
     energy_pixels.clear();
+    energy_bias.clear();
 }
 
 
@@ -412,6 +414,11 @@ void Image::calculate_energy(const int* pixels) {
                 _calculate_pixel_energy(x, y, pixels);
         }
     }
+
+    if (!energy_bias.empty()) {
+        for (size_t i = 0; i < energy_map.size(); i++)
+            energy_map[i] += energy_bias[i];
+    }
 }
 
 
@@ -437,6 +444,34 @@ void Image::apply_power_to_energy_map(double power) {
     }
     energy_map.swap(transformed);
     energy_power = new_power;
+}
+
+
+// Load a grayscale mask and store mask_value * multiplier as a per-pixel
+// energy bias. Positive multipliers raise energy (protect region),
+// negative multipliers lower it (encourage carving).
+void Image::set_energy_mask(const string& filepath, double multiplier) {
+    if (!isfinite(multiplier))
+        throw invalid_argument("Mask multiplier must be finite");
+
+    Image mask(filepath, 1);
+
+    if (mask.get_width() != width || mask.get_height() != height)
+        throw invalid_argument(
+            "Mask size (" + to_string(mask.get_width()) + "x" +
+            to_string(mask.get_height()) + ") does not match image size (" +
+            to_string(width) + "x" + to_string(height) + ")");
+
+    size_t count = static_cast<size_t>(width) * height;
+    energy_bias.resize(count);
+    const int* mask_pixels = mask.get_image_ptr();
+
+    for (size_t i = 0; i < count; i++)
+        energy_bias[i] = mask_pixels[i] * multiplier;
+
+    // Apply immediately if the energy map was already computed.
+    for (size_t i = 0; i < count && i < energy_map.size(); i++)
+        energy_map[i] += energy_bias[i];
 }
 
 
@@ -483,6 +518,25 @@ void Image::_update_energy_map(const vector<int>& seam) {
 
     energy_map.resize(static_cast<size_t>(width) * height);
 
+    // Compact the energy bias with the same seam removal.
+    if (!energy_bias.empty()) {
+        for (int y = 0; y < height; y++) {
+            size_t old_row = static_cast<size_t>(y) * old_width;
+            size_t new_row = static_cast<size_t>(y) * width;
+            int seam_x = seam[y];
+
+            memmove(energy_bias.data() + new_row,
+                    energy_bias.data() + old_row,
+                    static_cast<size_t>(seam_x) * sizeof(double));
+
+            memmove(energy_bias.data() + new_row + seam_x,
+                    energy_bias.data() + old_row + seam_x + 1,
+                    static_cast<size_t>(width - seam_x) * sizeof(double));
+        }
+
+        energy_bias.resize(static_cast<size_t>(width) * height);
+    }
+
     // The 3x3 Sobel kernel also reads the rows above and below.
     // Recompute a conservative band covering all three seam positions.
     for (int y = 0; y < height; y++) {
@@ -493,8 +547,9 @@ void Image::_update_energy_map(const vector<int>& seam) {
         int last_x = min(width - 1, max({above, seam[y], below}));
 
         for (int x = first_x; x <= last_x; x++) {
-            energy_map[static_cast<size_t>(y) * width + x] =
-                _calculate_pixel_energy(x, y, pixels);
+            size_t idx = static_cast<size_t>(y) * width + x;
+            energy_map[idx] = _calculate_pixel_energy(x, y, pixels) +
+                (energy_bias.empty() ? 0.0 : energy_bias[idx]);
         }
     }
 }
@@ -759,6 +814,7 @@ void Image::rotate_90(bool clockwise) {
     energy_map.clear();
     energy_power = 1.0;
     energy_pixels.clear();
+    energy_bias.clear();
 }
 
 vector<unsigned char> Image::_fix_pixel_values() const {
